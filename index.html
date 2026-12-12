@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="origin">
+<title>Textscape has moved</title>
+<style>
+  html, body { margin: 0; min-height: 100%; background: #0b0d12; color: #e8e8e8;
+    font: 18px Consolas, "Cascadia Mono", Menlo, "DejaVu Sans Mono", "Liberation Mono", monospace; }
+  main { max-width: 38em; margin: 0 auto; padding: 18vh 1.5em; line-height: 1.5; }
+  a { color: #5ff1ff; }
+  .dim { color: #8a93a6; }
+  button { font: inherit; background: #10141c; color: #5ff1ff; border: 1px solid #5ff1ff; padding: .4em 1em; cursor: pointer; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <p>Textscape has a new address:</p>
+  <p><a id="go" href="https://textscape-game.github.io/">textscape-game.github.io</a></p>
+  <p id="status" class="dim">Taking you there...</p>
+  <div id="big" hidden>
+    <p>Your saves are too big to bring along in the link. Download them, then on the new address open
+      Options &gt; Saves &gt; Import saves and pick the file.</p>
+    <p><button id="save">Download your saves</button></p>
+  </div>
+</main>
+<script>
+'use strict';
+// Textscape moved to https://textscape-game.github.io/ (version 1.8). This page stays at the old
+// address, mladiburneraccount.github.io/textscape/, because GitHub doesn't forward a moved site.
+// Saves belong to an address, so it reads the game's saves here (localStorage, textscape.*) and
+// hands them to the new address in the link: #move=<tag>.<base64url>, 'r' = deflate-raw JSON,
+// 'j' = plain JSON. The game there (G.Move in js/storage.js) asks the player before anything comes
+// in, and only accepts saves coming from this address. Links keep their ?room=CODE.
+(function () {
+  const NEW = 'https://textscape-game.github.io/';
+  const MAX = 500000;                 // links longer than this aren't safe in every browser
+  const KEYS = ['settings', 'binds', 'net', 'progress', 'custom'];
+  const params = new URLSearchParams(location.search);
+  const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  // (testing only, on this computer: ?to= is the new address, ?stay keeps this page open)
+  let target = (local && params.get('to')) || NEW;
+  const stay = local && params.has('stay');
+  params.delete('to'); params.delete('stay');
+  const query = params.toString();
+  if (query) target += (target.includes('?') ? '&' : '?') + query;
+  document.getElementById('go').href = target;
+
+  function saves() {
+    const store = {};
+    let any = false;
+    try {
+      for (const k of KEYS) {
+        const raw = localStorage.getItem('textscape.' + k);
+        if (raw == null) continue;
+        try { store[k] = JSON.parse(raw); any = true; } catch (e) { /* broken: leave it out */ }
+      }
+    } catch (e) { return null; }      // storage blocked
+    return any ? { game: 'textscape', kind: 'move', version: 1, store } : null;
+  }
+  function b64url(bytes) {
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  async function pack(d) {
+    const text = JSON.stringify(d);
+    try {
+      const z = new Blob([text]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+      return 'r.' + b64url(new Uint8Array(await new Response(z).arrayBuffer()));
+    } catch (e) {                     // no compression in this browser: plain
+      return 'j.' + b64url(new TextEncoder().encode(text));
+    }
+  }
+  function go(url) {
+    window.__target = url;            // (for tests)
+    if (!stay) setTimeout(() => location.replace(url), 1200);
+  }
+
+  const d = saves();
+  if (!d) { go(target); return; }
+  pack(d).then((p) => {
+    if (p.length <= MAX) { go(target + '#move=' + p); return; }
+    // too big for a link: a file to import there instead
+    window.__target = 'file';
+    document.getElementById('status').textContent = '';
+    document.getElementById('big').hidden = false;
+    document.getElementById('save').onclick = () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(d)], { type: 'application/json' }));
+      a.download = 'textscape-saves.json';
+      document.body.appendChild(a); a.click(); a.remove();
+    };
+  });
+})();
+</script>
+</body>
+</html>
